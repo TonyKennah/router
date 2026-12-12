@@ -124,6 +124,14 @@ Open that file in [geojson.io](https://geojson.io) (or any GeoJSON viewer) to in
 <img width="3277" height="1775" alt="image" src="https://github.com/user-attachments/assets/c9981bb1-922d-49f2-ba62-5abd5f6d6597" />
 
 
-```
 
-Open that file in [geojson.io](https://geojson.io) (or any GeoJSON viewer) to inspect the legal driving path and numbered stop sequence on the Wavertree street grid.
+```bash
+mvn test
+```
+runs automated JUnit 5 verification suite (LineGraphSmokeTest, WavertreeRoutingComparisonTest, and MultiStreetManifestBenchmarkTest) to prove the parser, turn restrictions, and solver math stay green whenever the code changes.
+
+
+```bash
+mvn compile exec:java -Dexec.mainClass="com.kennah.router.RouteOptimizerCli" -Dexec.args="src/test/resources/wavertree-patch.osm 80 20" 
+```
+runs the production CLI application (RouteOptimizerCli) against any external .osm file, parcel count, and street count you pass in—without touching test code or recompiling.
