@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.kennah.router.MultiStreetManifestBenchmarkTest" time="0.367" tests="1" errors="0" skipped="0" failures="0">
+  <properties>
+    <property name="java.specification.version" value="25"/>
+    <property name="sun.cpu.isalist" value="amd64"/>
+    <property name="sun.jnu.encoding" value="Cp1252"/>
+    <property name="java.class.path" value="C:\prj\router\target\test-classes;C:\prj\router\target\classes;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter\5.11.0\junit-jupiter-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter-api\5.11.0\junit-jupiter-api-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\opentest4j\opentest4j\1.3.0\opentest4j-1.3.0.jar;C:\Users\tonyk\.m2\repository\org\junit\platform\junit-platform-commons\1.11.0\junit-platform-commons-1.11.0.jar;C:\Users\tonyk\.m2\repository\org\apiguardian\apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter-params\5.11.0\junit-jupiter-params-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter-engine\5.11.0\junit-jupiter-engine-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\junit\platform\junit-platform-engine\1.11.0\junit-platform-engine-1.11.0.jar;"/>
+    <property name="java.vm.vendor" value="Oracle Corporation"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="user.variant" value=""/>
+    <property name="java.vendor.url" value="https://java.oracle.com/"/>
+    <property name="user.timezone" value="Europe/London"/>
+    <property name="os.name" value="Windows 11"/>
+    <property name="java.vm.specification.version" value="25"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="GB"/>
+    <property name="sun.boot.library.path" value="C:\java25\bin"/>
+    <property name="sun.java.command" value="C:\Users\tonyk\AppData\Local\Temp\surefire17779925815784860162\surefirebooter-20261212004238060_3.jar C:\Users\tonyk\AppData\Local\Temp\surefire17779925815784860162 2026-12-12T00-42-37_846-jvmRun1 surefire-20261212004238060_1tmp surefire_0-20261212004238060_2tmp"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="surefire.test.class.path" value="C:\prj\router\target\test-classes;C:\prj\router\target\classes;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter\5.11.0\junit-jupiter-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter-api\5.11.0\junit-jupiter-api-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\opentest4j\opentest4j\1.3.0\opentest4j-1.3.0.jar;C:\Users\tonyk\.m2\repository\org\junit\platform\junit-platform-commons\1.11.0\junit-platform-commons-1.11.0.jar;C:\Users\tonyk\.m2\repository\org\apiguardian\apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter-params\5.11.0\junit-jupiter-params-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\junit\jupiter\junit-jupiter-engine\5.11.0\junit-jupiter-engine-5.11.0.jar;C:\Users\tonyk\.m2\repository\org\junit\platform\junit-platform-engine\1.11.0\junit-platform-engine-1.11.0.jar;"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="C:\Users\tonyk"/>
+    <property name="user.language" value="en"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2025-10-21"/>
+    <property name="java.home" value="C:\java25"/>
+    <property name="file.separator" value="\"/>
+    <property name="basedir" value="C:\prj\router"/>
+    <property name="java.vm.compressedOopsMode" value="Zero based"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="surefire.real.class.path" value="C:\Users\tonyk\AppData\Local\Temp\surefire17779925815784860162\surefirebooter-20261212004238060_3.jar"/>
+    <property name="user.script" value=""/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="java.runtime.version" value="25.0.1+8-27"/>
+    <property name="user.name" value="tonyk"/>
+    <property name="stdout.encoding" value="Cp1252"/>
+    <property name="path.separator" value=";"/>
+    <property name="os.version" value="10.0"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="localRepository" value="C:\Users\tonyk\.m2\repository"/>
+    <property name="java.vendor.url.bug" value="https://bugreport.java.com/bugreport/"/>
+    <property name="java.io.tmpdir" value="C:\Users\tonyk\AppData\Local\Temp\"/>
+    <property name="java.version" value="25.0.1"/>
+    <property name="user.dir" value="C:\prj\router"/>
+    <property name="os.arch" value="amd64"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="sun.os.patch.level" value=""/>
+    <property name="native.encoding" value="Cp1252"/>
+    <property name="java.library.path" value="C:\java25\bin;C:\WINDOWS\Sun\Java\bin;C:\WINDOWS\system32;C:\WINDOWS;C:\Users\tonyk\bin;C:\Git\ucrt64\bin;C:\Git\usr\local\bin;C:\Git\usr\bin;C:\Git\usr\bin;C:\Git\ucrt64\bin;C:\Git\usr\bin;C:\Users\tonyk\bin;C:\Program Files\OpenLogic\jdk-17.0.16.8-hotspot\bin;C:\java\bin;C:\WINDOWS\system32;C:\WINDOWS;C:\WINDOWS\System32\Wbem;C:\WINDOWS\System32\WindowsPowerShell\v1.0;C:\WINDOWS\System32\OpenSSH;C:\Git\cmd;C:\Program Files\dotnet;C:\Python3;C:\maven\bin;C:\Program Files\nodejs;C:\Users\tonyk\AppData\Local\agy\bin;C:\Python3\Scripts;C:\Python3;C:\Users\tonyk\AppData\Local\Microsoft\WindowsApps;C:\Users\tonyk\.dotnet\tools;C:\Users\tonyk\AppData\Local\Programs\Microsoft VS Code\bin;C:\Users\tonyk\AppData\Local\Programs\Ollama;C:\maven\bin;C:\Users\tonyk\AppData\Local\Programs\Antigravity IDE\bin;C:\Users\tonyk\AppData\Roaming\npm;C:\Git\usr\bin\vendor_perl;C:\Git\usr\bin\core_perl;."/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="Cp1252"/>
+    <property name="java.vendor" value="Oracle Corporation"/>
+    <property name="java.vm.version" value="25.0.1+8-27"/>
+    <property name="stdin.encoding" value="Cp1252"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeLittle"/>
+    <property name="java.class.version" value="69.0"/>
+  </properties>
+  <testcase name="eliminatesPingPongAcrossTwentyWavertreeStreets" classname="com.kennah.router.MultiStreetManifestBenchmarkTest" time="0.362">
+    <system-out><![CDATA[=========================================================
+ 20-STREET WAVERTREE BENCHMARK (80 EQUAL-PRIORITY PARCELS)
+=========================================================
+Total Parcels:                  80
+Collapsed Street Clusters:      25
+---------------------------------------------------------
+NAIVE ROUTER    -> Street Switches: 21 | Ping-Pongs:  2
+LINE-GRAPH ATSP -> Street Switches: 20 | Ping-Pongs:  1
+---------------------------------------------------------
+ORDERED STOP SEQUENCE (NO U-TURNS / ONE-WAY SAFE):
+Stop  1 | Wincanton Street           | 3 parcels -> Nos: [28, 86, 9]
+Stop  2 | Wincanton Street           | 1 parcels -> Nos: [59]
+Stop  3 | Westdale Road              [ONE-WAY] | 4 parcels -> Nos: [55, 60, 66, 94]
+Stop  4 | Standale Road              | 4 parcels -> Nos: [10, 93, 96]
+Stop  5 | Long Lane                  | 1 parcels -> Nos: [44]
+Stop  6 | Rathbone Road              | 4 parcels -> Nos: [13, 31, 44, 73]
+Stop  7 | Prince Alfred Road         | 4 parcels -> Nos: [20, 26, 35, 82]
+Stop  8 | Westdale View              | 4 parcels -> Nos: [43, 51, 7, 71]
+Stop  9 | Dunstan Street             | 4 parcels -> Nos: [16, 42, 45, 56]
+Stop 10 | Broadwood Street           | 4 parcels -> Nos: [16, 64, 71, 75]
+Stop 11 | Bagot Street               | 3 parcels -> Nos: [22, 48, 71]
+Stop 12 | Bagot Street               | 1 parcels -> Nos: [51]
+Stop 13 | Tabley Road                | 4 parcels -> Nos: [25, 75, 77, 95]
+Stop 14 | Wilkie Street              | 4 parcels -> Nos: [32, 41, 5, 62]
+Stop 15 | Lawrence Grove             | 4 parcels -> Nos: [2, 34, 51, 60]
+Stop 16 | Liberty Street             | 1 parcels -> Nos: [62]
+Stop 17 | Liberty Street             | 3 parcels -> Nos: [3, 37, 38]
+Stop 18 | Gainsborough Road          | 4 parcels -> Nos: [24, 31, 34, 42]
+Stop 19 | Blantyre Road              | 4 parcels -> Nos: [12, 24, 33, 37]
+Stop 20 | Garmoyle Close             | 4 parcels -> Nos: [8, 83, 85, 93]
+Stop 21 | Victor Street              | 4 parcels -> Nos: [55, 68, 8]
+Stop 22 | Jesmond Street             | 4 parcels -> Nos: [20, 77, 78, 87]
+Stop 23 | Hey Green Road             | 4 parcels -> Nos: [21, 58, 69, 95]
+Stop 24 | Long Lane                  | 1 parcels -> Nos: [79]
+Stop 25 | Long Lane                  | 2 parcels -> Nos: [36, 61]
+=========================================================
+Exported interactive map GeoJSON -> C:\prj\router\target\wavertree-optimized.geojson
+]]></system-out>
+  </testcase>
+</testsuite>
