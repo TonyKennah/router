@@ -133,3 +133,5 @@ mvn test runs automated JUnit 5 verification suite (LineGraphSmokeTest, Wavertre
 mvn compile exec:java -Dexec.mainClass="com.kennah.router.RouteOptimizerCli" -Dexec.args="src/test/resources/wavertree-patch.osm 80 20" 
 ```
 runs the production CLI application (RouteOptimizerCli) against any external .osm file, parcel count, and street count you pass in—without touching test code or recompiling.
+
+[Blog](https://blog.pluckier.co.uk/blog/last-mile/)
