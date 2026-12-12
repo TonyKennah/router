@@ -121,6 +121,9 @@ target/wavertree-optimized.geojson
 
 Open that file in [geojson.io](https://geojson.io) (or any GeoJSON viewer) to inspect the legal driving path and numbered stop sequence on the Wavertree street grid.
 
+<img width="3277" height="1775" alt="image" src="https://github.com/user-attachments/assets/c9981bb1-922d-49f2-ba62-5abd5f6d6597" />
+
+
 ```
 
 Open that file in [geojson.io](https://geojson.io) (or any GeoJSON viewer) to inspect the legal driving path and numbered stop sequence on the Wavertree street grid.
