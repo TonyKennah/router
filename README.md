@@ -83,6 +83,7 @@ Tested against an OpenStreetMap extract of Wavertree, Liverpool (`wavertree-patc
 ```text
 src/
 ├── main/java/com/kennah/router/
+│   ├── RouteOptimizerCli.java                  # CLI execution, 
 │   ├── model/OsmModel.java                     # GeoPoint, HouseAddress, DirectedSegment, TransitionEdge, LineGraph
 │   ├── graph/OsmLineGraphBuilder.java          # StAX .osm parser & Directed Line Graph builder
 │   ├── snap/ParcelSnapper.java                 # Equirectangular street snapping & osmWayId clustering
@@ -125,10 +126,7 @@ Open that file in [geojson.io](https://geojson.io) (or any GeoJSON viewer) to in
 
 
 
-```bash
-mvn test
-```
-runs automated JUnit 5 verification suite (LineGraphSmokeTest, WavertreeRoutingComparisonTest, and MultiStreetManifestBenchmarkTest) to prove the parser, turn restrictions, and solver math stay green whenever the code changes.
+mvn test runs automated JUnit 5 verification suite (LineGraphSmokeTest, WavertreeRoutingComparisonTest, and MultiStreetManifestBenchmarkTest) to prove the parser, turn restrictions, and solver math stay green whenever the code changes.
 
 
 ```bash
