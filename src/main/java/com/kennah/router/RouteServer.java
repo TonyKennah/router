@@ -117,7 +117,7 @@ public class RouteServer {
             sendJson(exchange, 200, responseJson);
 
         } catch (Throwable t) {
-            e.printStackTrace();
+            t.printStackTrace();
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
         }
     }
