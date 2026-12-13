@@ -82,10 +82,13 @@ public class RouteServer {
                 return;
             }
 
-            // 1. Index tagged addresses directly from the uploaded OSM XML via StAX
-            Map<String, double[]> osmAddressIndex = indexOsmAddresses(osmXml);
+            // 1. Build the directed line graph once from the uploaded OSM XML
+            LineGraph graph;
+            try (InputStream is = new ByteArrayInputStream(osmXml.getBytes(StandardCharsets.UTF_8))) {
+                graph = new OsmLineGraphBuilder().build(is);
+            }
 
-            // 2. Resolve pasted UK addresses -> (lat, lon)
+            // 2. Resolve pasted UK addresses -> exact OSM tags or interpolated street polylines
             List<GeoPoint> resolvedStops = new ArrayList<>();
             List<String> unresolved = new ArrayList<>();
             HttpClient httpClient = HttpClient.newBuilder()
@@ -93,7 +96,7 @@ public class RouteServer {
                     .build();
 
             for (String rawAddress : addresses) {
-                GeoPoint point = resolveAddress(rawAddress, osmAddressIndex, httpClient);
+                GeoPoint point = resolveAddressOnGraph(rawAddress, graph, httpClient);
                 if (point != null) {
                     resolvedStops.add(point);
                 } else {
@@ -106,8 +109,8 @@ public class RouteServer {
                 return;
             }
 
-            // 3. Run your Line-Graph ATSP Solver
-            List<GeoPoint> orderedStops = solveWithEngine(osmXml, resolvedStops);
+            // 3. Run your Line-Graph ATSP Solver using the already-built graph
+            List<GeoPoint> orderedStops = solveWithEngine(graph, resolvedStops);
 
             // 4. Generate 10-stop Google Maps navigation legs
             List<String> googleMapsLegs = buildGoogleMapsLegs(orderedStops);
@@ -123,16 +126,7 @@ public class RouteServer {
         }
     }
 
-    /**
-     * TODO: Wire your existing LineGraphBuilder, ParcelSnapper, and AtsSolver classes here!
-     * Pass `osmXml` into your StAX road graph builder and `resolvedStops` into your snapper/solver.
-     */
-    private static List<GeoPoint> solveWithEngine(String osmXml, List<GeoPoint> stops) throws Exception {
-        LineGraph graph;
-        try (InputStream is = new ByteArrayInputStream(osmXml.getBytes(StandardCharsets.UTF_8))) {
-            graph = new OsmLineGraphBuilder().build(is);
-        }
-
+    private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
         List<ParcelDrop> parcels = new ArrayList<>();
         for (int i = 0; i < stops.size(); i++) {
             GeoPoint s = stops.get(i);
@@ -168,7 +162,109 @@ public class RouteServer {
     }
 
 
+        private static GeoPoint resolveAddressOnGraph(String rawAddress, LineGraph graph, HttpClient client) {
+        String firstLine = rawAddress.split(",")[0].trim();
+        String streetPart = extractStreetName(rawAddress);
+        String normStreet = normalizeKey(streetPart);
 
+        int houseNum = extractLeadingNumber(firstLine);
+
+        // 1. Check exact house number + street tagged inside the .osm file
+        for (HouseAddress ha : graph.addresses()) {
+            if (normalizeKey(ha.streetName()).equals(normStreet)
+                    && extractLeadingNumber(ha.houseNumber()) == houseNum
+                    && houseNum > 0) {
+                return new GeoPoint(rawAddress, ha.streetName(), ha.centroid().lat(), ha.centroid().lon());
+            }
+        }
+
+        // 2. Interpolate along the matching street's polyline in the .osm road graph
+        List<OsmModel.GeoPoint> streetLine = collectStreetPolyline(graph, normStreet);
+        if (streetLine.size() >= 2) {
+            // Estimate fraction along the street (typical UK terraced street runs up to ~150-200)
+            double maxHouse = 160.0;
+            for (HouseAddress ha : graph.addresses()) {
+                if (normalizeKey(ha.streetName()).equals(normStreet)) {
+                    int n = extractLeadingNumber(ha.houseNumber());
+                    if (n > maxHouse) maxHouse = n;
+                }
+            }
+            double fraction = houseNum > 0
+                    ? Math.max(0.05, Math.min(0.95, houseNum / maxHouse))
+                    : 0.5;
+
+            OsmModel.GeoPoint interp = interpolateAlongPolyline(streetLine, fraction);
+            return new GeoPoint(rawAddress, streetPart, interp.lat(), interp.lon());
+        }
+
+        // 3. Fallback to Nominatim only if the street doesn't exist in the uploaded .osm
+        return resolveAddress(rawAddress, Map.of(), client);
+    }
+
+    private static List<OsmModel.GeoPoint> collectStreetPolyline(LineGraph graph, String normStreet) {
+        List<OsmModel.GeoPoint> pts = new ArrayList<>();
+        java.util.Set<Long> seenWays = new java.util.HashSet<>();
+
+        for (OsmModel.DirectedSegment seg : graph.segments()) {
+            if (normalizeKey(seg.streetName()).equals(normStreet) && seenWays.add(seg.osmWayId())) {
+                List<OsmModel.GeoPoint> geom = seg.geometry();
+                if (pts.isEmpty()) {
+                    pts.addAll(geom);
+                } else if (!geom.isEmpty()) {
+                    OsmModel.GeoPoint tail = pts.get(pts.size() - 1);
+                    OsmModel.GeoPoint head = geom.get(0);
+                    OsmModel.GeoPoint end = geom.get(geom.size() - 1);
+                    if (tail.distanceMetersTo(head) <= tail.distanceMetersTo(end)) {
+                        pts.addAll(geom.subList(1, geom.size()));
+                    } else {
+                        for (int i = geom.size() - 2; i >= 0; i--) {
+                            pts.add(geom.get(i));
+                        }
+                    }
+                }
+            }
+        }
+        return pts;
+    }
+
+    private static OsmModel.GeoPoint interpolateAlongPolyline(List<OsmModel.GeoPoint> line, double fraction) {
+        double totalMeters = 0.0;
+        for (int i = 0; i < line.size() - 1; i++) {
+            totalMeters += line.get(i).distanceMetersTo(line.get(i + 1));
+        }
+        double targetMeters = totalMeters * fraction;
+        double walked = 0.0;
+
+        for (int i = 0; i < line.size() - 1; i++) {
+            OsmModel.GeoPoint a = line.get(i);
+            OsmModel.GeoPoint b = line.get(i + 1);
+            double segLen = a.distanceMetersTo(b);
+            if (walked + segLen >= targetMeters && segLen > 0) {
+                double t = (targetMeters - walked) / segLen;
+                double lat = a.lat() + t * (b.lat() - a.lat());
+                double lon = a.lon() + t * (b.lon() - a.lon());
+                return new OsmModel.GeoPoint(lat, lon);
+            }
+            walked += segLen;
+        }
+        return line.get(line.size() - 1);
+    }
+
+    private static int extractLeadingNumber(String text) {
+        if (text == null) return -1;
+        int num = 0;
+        boolean found = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= '0' && c <= '9') {
+                num = num * 10 + (c - '0');
+                found = true;
+            } else if (found) {
+                break;
+            }
+        }
+        return found ? num : -1;
+    }
 
     /**
      * Streams the uploaded .osm XML to extract any addr:housenumber + addr:street coordinates
