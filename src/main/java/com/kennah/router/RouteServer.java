@@ -116,7 +116,7 @@ public class RouteServer {
             String responseJson = buildResponseJson(elapsedMs, orderedStops, unresolved, googleMapsLegs);
             sendJson(exchange, 200, responseJson);
 
-        } catch (Exception e) {
+        } catch (Throwable t) {
             e.printStackTrace();
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
         }
@@ -376,18 +376,52 @@ URI uri = URI.create(nomUrl.toString());
         }
     }
 
-
     private static String extractJsonString(String json, String key) {
-        Pattern p = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-        Matcher m = p.matcher(json);
-        if (!m.find()) return null;
-        return m.group(1)
-                .replace("\\\"", "\"")
-                .replace("\\n", "\n")
-                .replace("\\r", "\r")
-                .replace("\\t", "\t")
-                .replace("\\\\", "\\");
+        String search = "\"" + key + "\"";
+        int keyIdx = json.indexOf(search);
+        if (keyIdx == -1) return null;
+
+        int colonIdx = json.indexOf(':', keyIdx + search.length());
+        if (colonIdx == -1) return null;
+
+        int startQuote = json.indexOf('"', colonIdx + 1);
+        if (startQuote == -1) return null;
+
+        StringBuilder sb = new StringBuilder();
+        boolean escaping = false;
+        for (int i = startQuote + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (escaping) {
+                switch (c) {
+                    case '"' -> sb.append('"');
+                    case '\\' -> sb.append('\\');
+                    case '/' -> sb.append('/');
+                    case 'n' -> sb.append('\n');
+                    case 'r' -> sb.append('\r');
+                    case 't' -> sb.append('\t');
+                    case 'b' -> sb.append('\b');
+                    case 'f' -> sb.append('\f');
+                    case 'u' -> {
+                        if (i + 4 < json.length()) {
+                            String hex = json.substring(i + 1, i + 5);
+                            sb.append((char) Integer.parseInt(hex, 16));
+                            i += 4;
+                        }
+                    }
+                    default -> sb.append(c);
+                }
+                escaping = false;
+            } else if (c == '\\') {
+                escaping = true;
+            } else if (c == '"') {
+                return sb.toString();
+            } else {
+                sb.append(c);
+            }
+        }
+        return null;
     }
+
 
     private static List<String> extractJsonStringArray(String json, String key) {
         List<String> items = new ArrayList<>();
