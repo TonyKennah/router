@@ -4,6 +4,16 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import com.kennah.router.graph.OsmLineGraphBuilder;
+import com.kennah.router.model.OsmModel;
+import com.kennah.router.model.OsmModel.HouseAddress;
+import com.kennah.router.model.OsmModel.LineGraph;
+import com.kennah.router.snap.ParcelSnapper;
+import com.kennah.router.snap.ParcelSnapper.DeliveryCluster;
+import com.kennah.router.snap.ParcelSnapper.ParcelDrop;
+import com.kennah.router.solver.AsymmetricRouteSolver;
+import com.kennah.router.solver.AsymmetricRouteSolver.RouteMetrics;
+
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamReader;
@@ -116,13 +126,48 @@ public class RouteServer {
      * TODO: Wire your existing LineGraphBuilder, ParcelSnapper, and AtsSolver classes here!
      * Pass `osmXml` into your StAX road graph builder and `resolvedStops` into your snapper/solver.
      */
-    private static List<GeoPoint> solveWithEngine(String osmXml, List<GeoPoint> stops) {
-        // Placeholder passthrough until hooked into your existing solver pipeline:
-        // Example:
-        // RoadGraph graph = OsmStaxLoader.load(new ByteArrayInputStream(osmXml.getBytes(StandardCharsets.UTF_8)));
-        // return AtsRouteSolver.solve(graph, stops);
-        return new ArrayList<>(stops);
+    private static List<GeoPoint> solveWithEngine(String osmXml, List<GeoPoint> stops) throws Exception {
+        LineGraph graph;
+        try (InputStream is = new ByteArrayInputStream(osmXml.getBytes(StandardCharsets.UTF_8))) {
+            graph = new OsmLineGraphBuilder().build(is);
+        }
+
+        List<ParcelDrop> parcels = new ArrayList<>();
+        for (int i = 0; i < stops.size(); i++) {
+            GeoPoint s = stops.get(i);
+            String firstLine = s.address().split(",")[0].trim();
+            String houseNo = firstLine.contains(" ") ? firstLine.split("\\s+", 2)[0] : String.valueOf(i + 1);
+            HouseAddress addr = new HouseAddress(
+                    -(i + 1L),
+                    houseNo,
+                    s.street(),
+                    new OsmModel.GeoPoint(s.lat(), s.lon())
+            );
+            parcels.add(new ParcelDrop("PKG-" + (i + 1), addr));
+        }
+
+        List<DeliveryCluster> clusters = new ParcelSnapper().snapAndCluster(graph, parcels);
+        if (clusters.isEmpty()) {
+            return new ArrayList<>(stops);
+        }
+
+        AsymmetricRouteSolver solver = new AsymmetricRouteSolver();
+        RouteMetrics optimized = solver.solveOptimized(graph, clusters);
+
+        List<GeoPoint> ordered = new ArrayList<>();
+        for (DeliveryCluster cluster : optimized.orderedStops()) {
+            String streetName = cluster.segment().streetName();
+            for (ParcelDrop drop : cluster.drops()) {
+                HouseAddress a = drop.address();
+                String label = (a.houseNumber() + " " + streetName).trim();
+                ordered.add(new GeoPoint(label, streetName, a.centroid().lat(), a.centroid().lon()));
+            }
+        }
+        return ordered;
     }
+
+
+
 
     /**
      * Streams the uploaded .osm XML to extract any addr:housenumber + addr:street coordinates
