@@ -118,7 +118,8 @@ public class RouteServer {
 
         } catch (Throwable t) {
             t.printStackTrace();
-            sendJson(exchange, 500, "{\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
+            String msg = t.getClass().getSimpleName() + (t.getMessage() != null ? ": " + t.getMessage() : "");
+            sendJson(exchange, 500, "{\"error\":\"" + escapeJson(msg) + "\"}");
         }
     }
 
