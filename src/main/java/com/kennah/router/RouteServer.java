@@ -1,0 +1,400 @@
+package uk.co.pluckier.router;
+
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamReader;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
+
+public class RouteServer {
+
+    public record GeoPoint(String address, String street, double lat, double lon) {}
+
+    public static void main(String[] args) throws IOException {
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
+        HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+
+        server.createContext("/health", exchange -> {
+            addCorsHeaders(exchange.getResponseHeaders());
+            sendJson(exchange, 200, "{\"status\":\"ok\"}");
+        });
+
+        server.createContext("/solve", RouteServer::handleSolve);
+        server.start();
+        System.out.println("Zero-dependency RouteServer listening on http://localhost:" + port);
+    }
+
+    private static void handleSolve(HttpExchange exchange) throws IOException {
+        addCorsHeaders(exchange.getResponseHeaders());
+
+        if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(204, -1);
+            return;
+        }
+
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed. Use POST /solve.\"}");
+            return;
+        }
+
+        long startNanos = System.nanoTime();
+        try {
+            String body = readRequestBody(exchange);
+            List<String> addresses = extractJsonStringArray(body, "addresses");
+            String osmXml = extractJsonString(body, "osmXml");
+
+            if (addresses.isEmpty() || osmXml == null || osmXml.isBlank()) {
+                sendJson(exchange, 400, "{\"error\":\"Both 'addresses' (array) and 'osmXml' (string) are required.\"}");
+                return;
+            }
+
+            // 1. Index tagged addresses directly from the uploaded OSM XML via StAX
+            Map<String, double[]> osmAddressIndex = indexOsmAddresses(osmXml);
+
+            // 2. Resolve pasted UK addresses -> (lat, lon)
+            List<GeoPoint> resolvedStops = new ArrayList<>();
+            List<String> unresolved = new ArrayList<>();
+            HttpClient httpClient = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(10))
+                    .build();
+
+            for (String rawAddress : addresses) {
+                GeoPoint point = resolveAddress(rawAddress, osmAddressIndex, httpClient);
+                if (point != null) {
+                    resolvedStops.add(point);
+                } else {
+                    unresolved.add(rawAddress);
+                }
+            }
+
+            if (resolvedStops.size() < 2) {
+                sendJson(exchange, 422, "{\"error\":\"Need at least 2 resolvable addresses to build a route.\"}");
+                return;
+            }
+
+            // 3. Run your Line-Graph ATSP Solver
+            List<GeoPoint> orderedStops = solveWithEngine(osmXml, resolvedStops);
+
+            // 4. Generate 10-stop Google Maps navigation legs
+            List<String> googleMapsLegs = buildGoogleMapsLegs(orderedStops);
+
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            String responseJson = buildResponseJson(elapsedMs, orderedStops, unresolved, googleMapsLegs);
+            sendJson(exchange, 200, responseJson);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            sendJson(exchange, 500, "{\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
+        }
+    }
+
+    /**
+     * TODO: Wire your existing LineGraphBuilder, ParcelSnapper, and AtsSolver classes here!
+     * Pass `osmXml` into your StAX road graph builder and `resolvedStops` into your snapper/solver.
+     */
+    private static List<GeoPoint> solveWithEngine(String osmXml, List<GeoPoint> stops) {
+        // Placeholder passthrough until hooked into your existing solver pipeline:
+        // Example:
+        // RoadGraph graph = OsmStaxLoader.load(new ByteArrayInputStream(osmXml.getBytes(StandardCharsets.UTF_8)));
+        // return AtsRouteSolver.solve(graph, stops);
+        return new ArrayList<>(stops);
+    }
+
+    /**
+     * Streams the uploaded .osm XML to extract any addr:housenumber + addr:street coordinates
+     * so local lookups happen in-memory with zero external API calls.
+     */
+    private static Map<String, double[]> indexOsmAddresses(String osmXml) {
+        Map<String, double[]> index = new HashMap<>();
+        Map<Long, double[]> nodeCoords = new HashMap<>();
+
+        try {
+            XMLInputFactory factory = XMLInputFactory.newInstance();
+            factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+            XMLStreamReader reader = factory.createXMLStreamReader(
+                    new ByteArrayInputStream(osmXml.getBytes(StandardCharsets.UTF_8))
+            );
+
+            Long currentId = null;
+            Double currentLat = null;
+            Double currentLon = null;
+            List<Long> wayNodeRefs = new ArrayList<>();
+            String houseNumber = null;
+            String street = null;
+            String currentElement = "";
+
+            while (reader.hasNext()) {
+                int event = reader.next();
+                if (event == XMLStreamConstants.START_ELEMENT) {
+                    String name = reader.getLocalName();
+                    if ("node".equals(name) || "way".equals(name)) {
+                        currentElement = name;
+                        currentId = Long.parseLong(reader.getAttributeValue(null, "id"));
+                        wayNodeRefs.clear();
+                        houseNumber = null;
+                        street = null;
+                        if ("node".equals(name)) {
+                            currentLat = Double.parseDouble(reader.getAttributeValue(null, "lat"));
+                            currentLon = Double.parseDouble(reader.getAttributeValue(null, "lon"));
+                            nodeCoords.put(currentId, new double[]{currentLat, currentLon});
+                        } else {
+                            currentLat = null;
+                            currentLon = null;
+                        }
+                    } else if ("nd".equals(name) && "way".equals(currentElement)) {
+                        String ref = reader.getAttributeValue(null, "ref");
+                        if (ref != null) {
+                            wayNodeRefs.add(Long.parseLong(ref));
+                        }
+                    } else if ("tag".equals(name)) {
+                        String k = reader.getAttributeValue(null, "k");
+                        String v = reader.getAttributeValue(null, "v");
+                        if ("addr:housenumber".equals(k)) houseNumber = v;
+                        if ("addr:street".equals(k)) street = v;
+                    }
+                } else if (event == XMLStreamConstants.END_ELEMENT) {
+                    String name = reader.getLocalName();
+                    if ("node".equals(name) || "way".equals(name)) {
+                        if (houseNumber != null && street != null) {
+                            double[] coords = null;
+                            if (currentLat != null && currentLon != null) {
+                                coords = new double[]{currentLat, currentLon};
+                            } else if (!wayNodeRefs.isEmpty()) {
+                                coords = computeCentroid(wayNodeRefs, nodeCoords);
+                            }
+                            if (coords != null) {
+                                String key = normalizeKey(houseNumber + " " + street);
+                                index.putIfAbsent(key, coords);
+                            }
+                        }
+                        currentElement = "";
+                    }
+                }
+            }
+            reader.close();
+        } catch (Exception ignored) {
+            // Fall back cleanly to Nominatim if XML has partial metadata
+        }
+        return index;
+    }
+
+    private static double[] computeCentroid(List<Long> refs, Map<Long, double[]> nodeCoords) {
+        double sumLat = 0;
+        double sumLon = 0;
+        int count = 0;
+        for (Long ref : refs) {
+            double[] c = nodeCoords.get(ref);
+            if (c != null) {
+                sumLat += c[0];
+                sumLon += c[1];
+                count++;
+            }
+        }
+        return count == 0 ? null : new double[]{sumLat / count, sumLon / count};
+    }
+
+        private static GeoPoint resolveAddress(String rawAddress, Map<String, double[]> osmIndex, HttpClient client) {
+        String streetPart = extractStreetName(rawAddress);
+        String prefixKey = normalizeKey(rawAddress.split(",")[0]);
+
+        if (osmIndex.containsKey(prefixKey)) {
+            double[] c = osmIndex.get(prefixKey);
+            return new GeoPoint(rawAddress, streetPart, c[0], c[1]);
+        }
+
+        // Fallback: OpenStreetMap Nominatim lookup scoped to UK (gb)
+        try {
+            String encoded = URLEncoder.encode(rawAddress, StandardCharsets.UTF_8);
+            StringBuilder nomUrl = new StringBuilder();
+                nomUrl.append("https://nominatim.")
+                .append("openstreetmap.org")
+                .append("/search?format=json&countrycodes=gb&limit=1&q=")
+                .append(encoded);
+URI uri = URI.create(nomUrl.toString());
+            HttpRequest req = HttpRequest.newBuilder(uri)
+                    .header("User-Agent", "PluckierLastMileRouter/1.0 (https://pluckier.co.uk)")
+                    .timeout(Duration.ofSeconds(8))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() == 200) {
+                String latStr = extractJsonString(resp.body(), "lat");
+                String lonStr = extractJsonString(resp.body(), "lon");
+                if (latStr != null && lonStr != null) {
+                    Thread.sleep(1050); // Respect Nominatim 1 req/sec policy
+                    return new GeoPoint(rawAddress, streetPart, Double.parseDouble(latStr), Double.parseDouble(lonStr));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+
+    private static List<String> buildGoogleMapsLegs(List<GeoPoint> stops) {
+        List<String> urls = new ArrayList<>();
+        int maxStopsPerLeg = 10;
+        int idx = 0;
+
+        while (idx < stops.size() - 1) {
+            int endIdx = Math.min(idx + maxStopsPerLeg - 1, stops.size() - 1);
+            GeoPoint origin = stops.get(idx);
+            GeoPoint destination = stops.get(endIdx);
+
+
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("https://www.")
+            .append("google.com")
+            .append("/maps/dir/?api=1")
+            .append("&origin=").append(formatCoord(origin))
+            .append("&destination=").append(formatCoord(destination))
+            .append("&travelmode=driving");
+            if (endIdx - idx > 1) {
+                sb.append("&waypoints=");
+                for (int w = idx + 1; w < endIdx; w++) {
+                    if (w > idx + 1) sb.append("%7C");
+                    sb.append(formatCoord(stops.get(w)));
+                }
+            }
+            urls.add(sb.toString());
+            idx = endIdx;
+        }
+        return urls;
+    }
+
+    private static String formatCoord(GeoPoint p) {
+        return String.format(Locale.US, "%.6f,%.6f", p.lat(), p.lon());
+    }
+
+    private static String normalizeKey(String s) {
+        return s.toLowerCase(Locale.UK)
+                .replaceAll("\\broad\\b", "rd")
+                .replaceAll("\\bstreet\\b", "st")
+                .replaceAll("\\bavenue\\b", "ave")
+                .replaceAll("[^a-z0-9 ]", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private static String extractStreetName(String rawAddress) {
+        String firstLine = rawAddress.split(",")[0].trim();
+        return firstLine.replaceFirst("^\\d+[a-zA-Z]?\\s+", "").trim();
+    }
+
+
+    private static String readRequestBody(HttpExchange exchange) throws IOException {
+        String encoding = exchange.getRequestHeaders().getFirst("Content-Encoding");
+        try (InputStream raw = exchange.getRequestBody();
+             InputStream in = "gzip".equalsIgnoreCase(encoding) ? new GZIPInputStream(raw) : raw) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static void addCorsHeaders(Headers headers) {
+        headers.set("Access-Control-Allow-Origin", "*");
+        headers.set("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
+        headers.set("Access-Control-Allow-Headers", "Content-Type, Content-Encoding");
+    }
+
+    private static void sendJson(HttpExchange exchange, int status, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+
+    private static String extractJsonString(String json, String key) {
+        Pattern p = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        Matcher m = p.matcher(json);
+        if (!m.find()) return null;
+        return m.group(1)
+                .replace("\\\"", "\"")
+                .replace("\\n", "\n")
+                .replace("\\r", "\r")
+                .replace("\\t", "\t")
+                .replace("\\\\", "\\");
+    }
+
+    private static List<String> extractJsonStringArray(String json, String key) {
+        List<String> items = new ArrayList<>();
+        Pattern arrPattern = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\\[(.*?)\\]", Pattern.DOTALL);
+        Matcher arrMatcher = arrPattern.matcher(json);
+        if (!arrMatcher.find()) return items;
+
+        Matcher itemMatcher = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(arrMatcher.group(1));
+        while (itemMatcher.find()) {
+            items.add(itemMatcher.group(1).replace("\\\"", "\"").replace("\\\\", "\\").trim());
+        }
+        return items;
+    }
+
+    private static String buildResponseJson(
+            long solveTimeMs,
+            List<GeoPoint> orderedStops,
+            List<String> unresolved,
+            List<String> googleMapsLegs
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"solveTimeMs\":").append(solveTimeMs).append(",\"orderedStops\":[");
+        for (int i = 0; i < orderedStops.size(); i++) {
+            GeoPoint p = orderedStops.get(i);
+            if (i > 0) sb.append(",");
+            sb.append("{")
+                    .append("\"stopNumber\":").append(i + 1).append(",")
+                    .append("\"address\":\"").append(escapeJson(p.address())).append("\",")
+                    .append("\"street\":\"").append(escapeJson(p.street())).append("\",")
+                    .append("\"lat\":").append(String.format(Locale.US, "%.6f", p.lat())).append(",")
+                    .append("\"lon\":").append(String.format(Locale.US, "%.6f", p.lon()))
+                    .append("}");
+        }
+        sb.append("],\"unresolved\":[");
+        for (int i = 0; i < unresolved.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append("\"").append(escapeJson(unresolved.get(i))).append("\"");
+        }
+        sb.append("],\"googleMapsLegs\":[");
+        for (int i = 0; i < googleMapsLegs.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append("\"").append(escapeJson(googleMapsLegs.get(i))).append("\"");
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+    }
+}
