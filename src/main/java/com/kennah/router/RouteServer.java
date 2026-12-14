@@ -126,7 +126,7 @@ public class RouteServer {
         }
     }
 
-        private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
+    private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
         List<ParcelDrop> parcels = new ArrayList<>();
         for (int i = 0; i < stops.size(); i++) {
             GeoPoint s = stops.get(i);
@@ -165,16 +165,31 @@ public class RouteServer {
         }
 
         List<GeoPoint> ordered = new ArrayList<>();
+        OsmModel.GeoPoint previousExit = null;
+
         for (DeliveryCluster cluster : tour) {
             String streetName = cluster.segment().streetName();
-            for (ParcelDrop drop : cluster.drops()) {
+            List<ParcelDrop> drops = new ArrayList<>(cluster.drops());
+
+            // On two-way streets, sweep from whichever end is closest to the previous stop
+            if (!cluster.segment().isOneWay() && drops.size() > 1 && previousExit != null) {
+                OsmModel.GeoPoint firstCoord = drops.get(0).address().centroid();
+                OsmModel.GeoPoint lastCoord = drops.get(drops.size() - 1).address().centroid();
+                if (previousExit.distanceMetersTo(lastCoord) < previousExit.distanceMetersTo(firstCoord)) {
+                    java.util.Collections.reverse(drops);
+                }
+            }
+
+            for (ParcelDrop drop : drops) {
                 HouseAddress a = drop.address();
                 String label = (a.houseNumber() + " " + streetName).trim();
                 ordered.add(new GeoPoint(label, streetName, a.centroid().lat(), a.centroid().lon()));
+                previousExit = a.centroid();
             }
         }
         return ordered;
     }
+
 
 
 
