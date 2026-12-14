@@ -126,7 +126,7 @@ public class RouteServer {
         }
     }
 
-    private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
+        private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
         List<ParcelDrop> parcels = new ArrayList<>();
         for (int i = 0; i < stops.size(); i++) {
             GeoPoint s = stops.get(i);
@@ -149,8 +149,23 @@ public class RouteServer {
         AsymmetricRouteSolver solver = new AsymmetricRouteSolver();
         RouteMetrics optimized = solver.solveOptimized(graph, clusters);
 
+        // Rotate tour so the cluster containing the first pasted address (PKG-1) is Stop 1
+        List<DeliveryCluster> tour = new ArrayList<>(optimized.orderedStops());
+        int startClusterIdx = 0;
+        for (int i = 0; i < tour.size(); i++) {
+            boolean hasOrigin = tour.get(i).drops().stream()
+                    .anyMatch(d -> "PKG-1".equals(d.parcelId()));
+            if (hasOrigin) {
+                startClusterIdx = i;
+                break;
+            }
+        }
+        if (startClusterIdx > 0) {
+            java.util.Collections.rotate(tour, -startClusterIdx);
+        }
+
         List<GeoPoint> ordered = new ArrayList<>();
-        for (DeliveryCluster cluster : optimized.orderedStops()) {
+        for (DeliveryCluster cluster : tour) {
             String streetName = cluster.segment().streetName();
             for (ParcelDrop drop : cluster.drops()) {
                 HouseAddress a = drop.address();
@@ -162,7 +177,8 @@ public class RouteServer {
     }
 
 
-        private static GeoPoint resolveAddressOnGraph(String rawAddress, LineGraph graph, HttpClient client) {
+
+    private static GeoPoint resolveAddressOnGraph(String rawAddress, LineGraph graph, HttpClient client) {
         String firstLine = rawAddress.split(",")[0].trim();
         String streetPart = extractStreetName(rawAddress);
         String normStreet = normalizeKey(streetPart);
@@ -201,31 +217,70 @@ public class RouteServer {
         return resolveAddress(rawAddress, Map.of(), client);
     }
 
-    private static List<OsmModel.GeoPoint> collectStreetPolyline(LineGraph graph, String normStreet) {
-        List<OsmModel.GeoPoint> pts = new ArrayList<>();
+        private static List<OsmModel.GeoPoint> collectStreetPolyline(LineGraph graph, String normStreet) {
+        List<List<OsmModel.GeoPoint>> wayPolylines = new ArrayList<>();
         java.util.Set<Long> seenWays = new java.util.HashSet<>();
+        boolean isOneWay = false;
 
         for (OsmModel.DirectedSegment seg : graph.segments()) {
             if (normalizeKey(seg.streetName()).equals(normStreet) && seenWays.add(seg.osmWayId())) {
-                List<OsmModel.GeoPoint> geom = seg.geometry();
-                if (pts.isEmpty()) {
-                    pts.addAll(geom);
-                } else if (!geom.isEmpty()) {
-                    OsmModel.GeoPoint tail = pts.get(pts.size() - 1);
-                    OsmModel.GeoPoint head = geom.get(0);
-                    OsmModel.GeoPoint end = geom.get(geom.size() - 1);
-                    if (tail.distanceMetersTo(head) <= tail.distanceMetersTo(end)) {
-                        pts.addAll(geom.subList(1, geom.size()));
-                    } else {
-                        for (int i = geom.size() - 2; i >= 0; i--) {
-                            pts.add(geom.get(i));
-                        }
-                    }
+                if (!seg.geometry().isEmpty()) {
+                    wayPolylines.add(new ArrayList<>(seg.geometry()));
+                    if (seg.isOneWay()) isOneWay = true;
                 }
             }
         }
-        return pts;
+        if (wayPolylines.isEmpty()) return List.of();
+
+        // Start from an outer endpoint (preferring west/south low-number start when two-way)
+        wayPolylines.sort((a, b) -> {
+            OsmModel.GeoPoint pa = a.get(0);
+            OsmModel.GeoPoint pb = b.get(0);
+            int cmpLon = Double.compare(pa.lon(), pb.lon());
+            return cmpLon != 0 ? cmpLon : Double.compare(pa.lat(), pb.lat());
+        });
+
+        List<OsmModel.GeoPoint> stitched = new ArrayList<>(wayPolylines.remove(0));
+        if (!isOneWay && stitched.size() >= 2) {
+            OsmModel.GeoPoint first = stitched.get(0);
+            OsmModel.GeoPoint last = stitched.get(stitched.size() - 1);
+            if (last.lon() < first.lon() || (last.lon() == first.lon() && last.lat() < first.lat())) {
+                java.util.Collections.reverse(stitched);
+            }
+        }
+
+        while (!wayPolylines.isEmpty()) {
+            OsmModel.GeoPoint tail = stitched.get(stitched.size() - 1);
+            int bestIdx = 0;
+            boolean reverseBest = false;
+            double bestDist = Double.MAX_VALUE;
+
+            for (int i = 0; i < wayPolylines.size(); i++) {
+                List<OsmModel.GeoPoint> candidate = wayPolylines.get(i);
+                double dHead = tail.distanceMetersTo(candidate.get(0));
+                double dTail = tail.distanceMetersTo(candidate.get(candidate.size() - 1));
+                if (dHead < bestDist) {
+                    bestDist = dHead;
+                    bestIdx = i;
+                    reverseBest = false;
+                }
+                if (!isOneWay && dTail < bestDist) {
+                    bestDist = dTail;
+                    bestIdx = i;
+                    reverseBest = true;
+                }
+            }
+
+            List<OsmModel.GeoPoint> next = wayPolylines.remove(bestIdx);
+            if (reverseBest) {
+                java.util.Collections.reverse(next);
+            }
+            stitched.addAll(next.subList(1, next.size()));
+        }
+
+        return stitched;
     }
+
 
     private static OsmModel.GeoPoint interpolateAlongPolyline(List<OsmModel.GeoPoint> line, double fraction) {
         double totalMeters = 0.0;
