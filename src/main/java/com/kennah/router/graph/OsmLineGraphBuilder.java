@@ -14,7 +14,7 @@ import javax.xml.stream.XMLStreamReader;
 public class OsmLineGraphBuilder {
 
     // Tuning constants to eliminate "ping-pong" routing
-    private static final double STREET_SWITCH_PENALTY_SEC = 45.0;
+    private static final double STREET_SWITCH_PENALTY_SEC = 120.0;
     private static final double SHARP_TURN_PENALTY_SEC = 15.0;
 
     private record RawWay(long id, List<Long> nodeRefs, Map<String, String> tags) {}
