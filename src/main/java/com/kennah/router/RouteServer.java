@@ -208,8 +208,12 @@ public class RouteServer {
         // 2. Interpolate along the matching street's polyline in the .osm road graph
         List<OsmModel.GeoPoint> streetLine = collectStreetPolyline(graph, normStreet);
         if (streetLine.size() >= 2) {
-            // Estimate fraction along the street (typical UK terraced street runs up to ~150-200)
-            double maxHouse = 160.0;
+            double totalMeters = 0.0;
+            for (int i = 0; i < streetLine.size() - 1; i++) {
+                totalMeters += streetLine.get(i).distanceMetersTo(streetLine.get(i + 1));
+            }
+            // Typical UK terraced street has ~1 house number every 2.8m across both sides
+            double maxHouse = Math.max(20.0, totalMeters / 2.8);
             for (HouseAddress ha : graph.addresses()) {
                 if (normalizeKey(ha.streetName()).equals(normStreet)) {
                     int n = extractLeadingNumber(ha.houseNumber());
@@ -228,7 +232,9 @@ public class RouteServer {
         return resolveAddress(rawAddress, Map.of(), client);
     }
 
-        private static List<OsmModel.GeoPoint> collectStreetPolyline(LineGraph graph, String normStreet) {
+
+
+    private static List<OsmModel.GeoPoint> collectStreetPolyline(LineGraph graph, String normStreet) {
         List<List<OsmModel.GeoPoint>> wayPolylines = new ArrayList<>();
         java.util.Set<Long> seenWays = new java.util.HashSet<>();
         boolean isOneWay = false;
