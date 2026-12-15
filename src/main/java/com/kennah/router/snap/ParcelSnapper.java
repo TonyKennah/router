@@ -19,10 +19,10 @@ public class ParcelSnapper {
         double totalServiceSeconds
     ) {}
 
-        public List<DeliveryCluster> snapAndCluster(LineGraph graph, List<ParcelDrop> parcels) {
-        // Group by physical osmWayId so two-way streets aren't split into two separate visits
-        Map<Long, List<ParcelDrop>> groupedByWayId = new LinkedHashMap<>();
-        Map<Long, DirectedSegment> preferredSegmentByWayId = new HashMap<>();
+    public List<DeliveryCluster> snapAndCluster(LineGraph graph, List<ParcelDrop> parcels) {
+        // Group by normalized street name so multi-way roads never split into separate visits
+        Map<String, List<ParcelDrop>> groupedByStreet = new LinkedHashMap<>();
+        Map<String, DirectedSegment> preferredSegmentByStreet = new HashMap<>();
 
         // Only snap parcels to named drivable streets (ignore back-alleys/service bays)
         List<DirectedSegment> snappableSegments = graph.segments().stream()
@@ -32,23 +32,42 @@ public class ParcelSnapper {
         for (ParcelDrop parcel : parcels) {
             DirectedSegment bestSegment = findBestSegment(parcel.address(), snappableSegments);
             if (bestSegment != null) {
-                groupedByWayId.computeIfAbsent(bestSegment.osmWayId(), k -> new ArrayList<>()).add(parcel);
-                preferredSegmentByWayId.putIfAbsent(bestSegment.osmWayId(), bestSegment);
+                String streetKey = bestSegment.streetName().trim().toLowerCase();
+                if (streetKey.isEmpty()) {
+                    streetKey = "way-" + bestSegment.osmWayId();
+                }
+                groupedByStreet.computeIfAbsent(streetKey, k -> new ArrayList<>()).add(parcel);
+                preferredSegmentByStreet.putIfAbsent(streetKey, bestSegment);
             }
         }
 
         List<DeliveryCluster> clusters = new ArrayList<>();
         int idx = 0;
-        for (Map.Entry<Long, List<ParcelDrop>> entry : groupedByWayId.entrySet()) {
-            DirectedSegment seg = preferredSegmentByWayId.get(entry.getKey());
+        for (Map.Entry<String, List<ParcelDrop>> entry : groupedByStreet.entrySet()) {
+            DirectedSegment seg = preferredSegmentByStreet.get(entry.getKey());
             List<ParcelDrop> drops = entry.getValue();
-            drops.sort(Comparator.comparing(d -> d.address().houseNumber()));
+            drops.sort(Comparator.comparingInt(d -> extractHouseNumber(d.address().houseNumber())));
             double serviceTime = PARK_OVERHEAD_SEC + (drops.size() * PER_PARCEL_DROP_SEC);
             clusters.add(new DeliveryCluster(idx++, seg, drops, serviceTime));
         }
         return clusters;
     }
 
+    private int extractHouseNumber(String houseNumber) {
+        if (houseNumber == null) return Integer.MAX_VALUE;
+        int num = 0;
+        boolean found = false;
+        for (int i = 0; i < houseNumber.length(); i++) {
+            char c = houseNumber.charAt(i);
+            if (c >= '0' && c <= '9') {
+                num = num * 10 + (c - '0');
+                found = true;
+            } else if (found) {
+                break;
+            }
+        }
+        return found ? num : Integer.MAX_VALUE;
+    }
 
     private DirectedSegment findBestSegment(HouseAddress addr, List<DirectedSegment> segments) {
         DirectedSegment bestNameMatch = null;
