@@ -126,7 +126,7 @@ public class RouteServer {
         }
     }
 
-        private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
+    private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
         List<ParcelDrop> parcels = new ArrayList<>();
         for (int i = 0; i < stops.size(); i++) {
             GeoPoint s = stops.get(i);
@@ -177,8 +177,14 @@ public class RouteServer {
 
             for (ParcelDrop drop : drops) {
                 HouseAddress a = drop.address();
-                String label = (a.houseNumber() + " " + streetName).trim();
-                ordered.add(new GeoPoint(label, streetName, a.centroid().lat(), a.centroid().lon()));
+                // Find the matching original address string so postcodes stay intact
+                String fullLabel = stops.stream()
+                        .filter(st -> Math.abs(st.lat() - a.centroid().lat()) < 0.00001
+                                && Math.abs(st.lon() - a.centroid().lon()) < 0.00001)
+                        .map(GeoPoint::address)
+                        .findFirst()
+                        .orElse((a.houseNumber() + " " + streetName + ", Liverpool").trim());
+                ordered.add(new GeoPoint(fullLabel, streetName, a.centroid().lat(), a.centroid().lon()));
                 previousExit = a.centroid();
             }
         }
@@ -480,20 +486,19 @@ URI uri = URI.create(nomUrl.toString());
             GeoPoint origin = stops.get(idx);
             GeoPoint destination = stops.get(endIdx);
 
-
-
             StringBuilder sb = new StringBuilder();
             sb.append("https://www.")
-            .append("google.com")
-            .append("/maps/dir/?api=1")
-            .append("&origin=").append(formatCoord(origin))
-            .append("&destination=").append(formatCoord(destination))
-            .append("&travelmode=driving");
+              .append("google.com")
+              .append("/maps/dir/?api=1")
+              .append("&origin=").append(encodeAddress(origin))
+              .append("&destination=").append(encodeAddress(destination))
+              .append("&travelmode=driving");
+
             if (endIdx - idx > 1) {
                 sb.append("&waypoints=");
                 for (int w = idx + 1; w < endIdx; w++) {
                     if (w > idx + 1) sb.append("%7C");
-                    sb.append(formatCoord(stops.get(w)));
+                    sb.append(encodeAddress(stops.get(w)));
                 }
             }
             urls.add(sb.toString());
@@ -501,6 +506,15 @@ URI uri = URI.create(nomUrl.toString());
         }
         return urls;
     }
+
+    private static String encodeAddress(GeoPoint point) {
+        String addr = point.address();
+        if (!addr.toLowerCase().contains("liverpool")) {
+            addr = addr + ", Liverpool, UK";
+        }
+        return java.net.URLEncoder.encode(addr, StandardCharsets.UTF_8);
+    }
+
 
     private static String formatCoord(GeoPoint p) {
         return String.format(Locale.US, "%.6f,%.6f", p.lat(), p.lon());
