@@ -126,7 +126,7 @@ public class RouteServer {
         }
     }
 
-    private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
+        private static List<GeoPoint> solveWithEngine(LineGraph graph, List<GeoPoint> stops) {
         List<ParcelDrop> parcels = new ArrayList<>();
         for (int i = 0; i < stops.size(); i++) {
             GeoPoint s = stops.get(i);
@@ -146,11 +146,6 @@ public class RouteServer {
             return new ArrayList<>(stops);
         }
 
-        AsymmetricRouteSolver solver = new AsymmetricRouteSolver();
-        RouteMetrics optimized = solver.solveOptimized(graph, clusters);
-
-        // Rotate tour so the cluster containing the first pasted address (PKG-1) is Stop 1
-        List<DeliveryCluster> tour = new ArrayList<>(optimized.orderedStops());
         int startClusterIdx = 0;
         for (int i = 0; i < clusters.size(); i++) {
             boolean hasOrigin = clusters.get(i).drops().stream()
@@ -164,9 +159,6 @@ public class RouteServer {
         AsymmetricRouteSolver solver = new AsymmetricRouteSolver();
         RouteMetrics optimized = solver.solveOptimized(graph, clusters, startClusterIdx);
         List<DeliveryCluster> tour = optimized.orderedStops();
-        if (startClusterIdx > 0) {
-            java.util.Collections.rotate(tour, -startClusterIdx);
-        }
 
         List<GeoPoint> ordered = new ArrayList<>();
         OsmModel.GeoPoint previousExit = null;
@@ -175,7 +167,6 @@ public class RouteServer {
             String streetName = cluster.segment().streetName();
             List<ParcelDrop> drops = new ArrayList<>(cluster.drops());
 
-            // On two-way streets, sweep from whichever end is closest to the previous stop
             if (!cluster.segment().isOneWay() && drops.size() > 1 && previousExit != null) {
                 OsmModel.GeoPoint firstCoord = drops.get(0).address().centroid();
                 OsmModel.GeoPoint lastCoord = drops.get(drops.size() - 1).address().centroid();
@@ -193,6 +184,7 @@ public class RouteServer {
         }
         return ordered;
     }
+
 
 
 
