@@ -152,14 +152,18 @@ public class RouteServer {
         // Rotate tour so the cluster containing the first pasted address (PKG-1) is Stop 1
         List<DeliveryCluster> tour = new ArrayList<>(optimized.orderedStops());
         int startClusterIdx = 0;
-        for (int i = 0; i < tour.size(); i++) {
-            boolean hasOrigin = tour.get(i).drops().stream()
+        for (int i = 0; i < clusters.size(); i++) {
+            boolean hasOrigin = clusters.get(i).drops().stream()
                     .anyMatch(d -> "PKG-1".equals(d.parcelId()));
             if (hasOrigin) {
                 startClusterIdx = i;
                 break;
             }
         }
+
+        AsymmetricRouteSolver solver = new AsymmetricRouteSolver();
+        RouteMetrics optimized = solver.solveOptimized(graph, clusters, startClusterIdx);
+        List<DeliveryCluster> tour = optimized.orderedStops();
         if (startClusterIdx > 0) {
             java.util.Collections.rotate(tour, -startClusterIdx);
         }

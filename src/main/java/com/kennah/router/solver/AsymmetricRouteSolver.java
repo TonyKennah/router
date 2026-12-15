@@ -103,6 +103,94 @@ public class AsymmetricRouteSolver {
         return new RouteMetrics(List.of(), 0, naiveOrder.size() * 35.0, pingPongs, switches);
     }
 
+        public RouteMetrics solveOptimized(LineGraph graph, List<DeliveryCluster> clusters, int startClusterIndex) {
+        int n = clusters.size();
+        if (n <= 1) {
+            return evaluateSequence(clusters, new double[n][n]);
+        }
+
+        double[][] costMatrix = buildAsymmetricCostMatrix(graph, clusters);
+        List<Integer> tour = buildNearestInsertionTourPinnedStart(costMatrix, startClusterIndex);
+        tour = improveWithRelocatePinnedStart(tour, costMatrix);
+
+        List<DeliveryCluster> ordered = new ArrayList<>(n);
+        for (int idx : tour) {
+            ordered.add(clusters.get(idx));
+        }
+        return evaluateSequence(ordered, costMatrix);
+    }
+
+    private List<Integer> buildNearestInsertionTourPinnedStart(double[][] cost, int startIdx) {
+        int n = cost.length;
+        boolean[] visited = new boolean[n];
+        List<Integer> tour = new ArrayList<>(n);
+
+        tour.add(startIdx);
+        visited[startIdx] = true;
+
+        while (tour.size() < n) {
+            int bestCity = -1;
+            int bestPos = -1;
+            double bestDelta = Double.MAX_VALUE;
+
+            for (int candidate = 0; candidate < n; candidate++) {
+                if (visited[candidate]) continue;
+
+                // Start at pos = 1 so index 0 stays pinned to startIdx
+                for (int pos = 1; pos <= tour.size(); pos++) {
+                    double delta;
+                    if (pos == tour.size()) {
+                        delta = cost[tour.getLast()][candidate];
+                    } else {
+                        int prev = tour.get(pos - 1);
+                        int next = tour.get(pos);
+                        delta = cost[prev][candidate] + cost[candidate][next] - cost[prev][next];
+                    }
+
+                    if (delta < bestDelta) {
+                        bestDelta = delta;
+                        bestCity = candidate;
+                        bestPos = pos;
+                    }
+                }
+            }
+            tour.add(bestPos, bestCity);
+            visited[bestCity] = true;
+        }
+        return tour;
+    }
+
+    private List<Integer> improveWithRelocatePinnedStart(List<Integer> initialTour, double[][] cost) {
+        List<Integer> tour = new ArrayList<>(initialTour);
+        int n = tour.size();
+        boolean improved = true;
+
+        while (improved) {
+            improved = false;
+            double currentCost = pathCost(tour, cost);
+
+            // Start at i = 1 and j = 1 so index 0 never moves
+            for (int i = 1; i < n; i++) {
+                int node = tour.remove(i);
+                for (int j = 1; j <= tour.size(); j++) {
+                    if (j == i) continue;
+                    tour.add(j, node);
+                    double newCost = pathCost(tour, cost);
+                    if (newCost + 1e-6 < currentCost) {
+                        currentCost = newCost;
+                        improved = true;
+                        break;
+                    }
+                    tour.remove(j);
+                }
+                if (improved) break;
+                tour.add(i, node);
+            }
+        }
+        return tour;
+    }
+
+
 
     private double[][] buildAsymmetricCostMatrix(LineGraph graph, List<DeliveryCluster> clusters) {
         int n = clusters.size();
