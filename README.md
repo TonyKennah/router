@@ -124,6 +124,8 @@ Open that file in [geojson.io](https://geojson.io) (or any GeoJSON viewer) to in
 
 <img width="3277" height="1775" alt="image" src="https://github.com/user-attachments/assets/c9981bb1-922d-49f2-ba62-5abd5f6d6597" />
 
+Frontend allows opening route in google maps (see [Blog](https://blog.pluckier.co.uk/blog/last-mile/))
+<img width="3647" height="1762" alt="image" src="https://github.com/user-attachments/assets/c23cdfa6-a64f-43b6-969a-3d67ec465d6c" />
 
 
 mvn test runs automated JUnit 5 verification suite (LineGraphSmokeTest, WavertreeRoutingComparisonTest, and MultiStreetManifestBenchmarkTest) to prove the parser, turn restrictions, and solver math stay green whenever the code changes.
