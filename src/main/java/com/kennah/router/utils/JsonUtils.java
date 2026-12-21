@@ -2,8 +2,6 @@ package com.kennah.router.utils;
 
 import com.kennah.router.RouteServer.GeoPoint;
 
-import uk.co.pluckier.router.RouteServer.GeoPoint;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
