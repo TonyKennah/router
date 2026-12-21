@@ -13,33 +13,23 @@ import com.kennah.router.snap.ParcelSnapper.DeliveryCluster;
 import com.kennah.router.snap.ParcelSnapper.ParcelDrop;
 import com.kennah.router.solver.AsymmetricRouteSolver;
 import com.kennah.router.solver.AsymmetricRouteSolver.RouteMetrics;
-import com.kennah.router.utils.JsonUtils;
 import com.kennah.router.utils.AddressResolver;
+import com.kennah.router.utils.GoogleMapsLinkBuilder;
+import com.kennah.router.utils.JsonUtils;
 
-import javax.xml.stream.XMLInputFactory;
-import javax.xml.stream.XMLStreamConstants;
-import javax.xml.stream.XMLStreamReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
+
 
 public class RouteServer {
 
@@ -115,7 +105,7 @@ public class RouteServer {
             List<GeoPoint> orderedStops = solveWithEngine(graph, resolvedStops);
 
             // 4. Generate 10-stop Google Maps navigation legs
-            List<String> googleMapsLegs = buildGoogleMapsLegs(orderedStops);
+            List<String> googleMapsLegs = GoogleMapsLinkBuilder.buildLegs(orderedStops);
 
             long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
             String responseJson = JsonUtils.buildResponseJson(elapsedMs, orderedStops, unresolved, googleMapsLegs);
@@ -192,145 +182,6 @@ public class RouteServer {
         }
         return ordered;
     }
-
-    /**
-     * Streams the uploaded .osm XML to extract any addr:housenumber + addr:street coordinates
-     * so local lookups happen in-memory with zero external API calls.
-     */
-    private static Map<String, double[]> indexOsmAddresses(String osmXml) {
-        Map<String, double[]> index = new HashMap<>();
-        Map<Long, double[]> nodeCoords = new HashMap<>();
-
-        try {
-            XMLInputFactory factory = XMLInputFactory.newInstance();
-            factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-            XMLStreamReader reader = factory.createXMLStreamReader(
-                    new ByteArrayInputStream(osmXml.getBytes(StandardCharsets.UTF_8))
-            );
-
-            Long currentId = null;
-            Double currentLat = null;
-            Double currentLon = null;
-            List<Long> wayNodeRefs = new ArrayList<>();
-            String houseNumber = null;
-            String street = null;
-            String currentElement = "";
-
-            while (reader.hasNext()) {
-                int event = reader.next();
-                if (event == XMLStreamConstants.START_ELEMENT) {
-                    String name = reader.getLocalName();
-                    if ("node".equals(name) || "way".equals(name)) {
-                        currentElement = name;
-                        currentId = Long.parseLong(reader.getAttributeValue(null, "id"));
-                        wayNodeRefs.clear();
-                        houseNumber = null;
-                        street = null;
-                        if ("node".equals(name)) {
-                            currentLat = Double.parseDouble(reader.getAttributeValue(null, "lat"));
-                            currentLon = Double.parseDouble(reader.getAttributeValue(null, "lon"));
-                            nodeCoords.put(currentId, new double[]{currentLat, currentLon});
-                        } else {
-                            currentLat = null;
-                            currentLon = null;
-                        }
-                    } else if ("nd".equals(name) && "way".equals(currentElement)) {
-                        String ref = reader.getAttributeValue(null, "ref");
-                        if (ref != null) {
-                            wayNodeRefs.add(Long.parseLong(ref));
-                        }
-                    } else if ("tag".equals(name)) {
-                        String k = reader.getAttributeValue(null, "k");
-                        String v = reader.getAttributeValue(null, "v");
-                        if ("addr:housenumber".equals(k)) houseNumber = v;
-                        if ("addr:street".equals(k)) street = v;
-                    }
-                } else if (event == XMLStreamConstants.END_ELEMENT) {
-                    String name = reader.getLocalName();
-                    if ("node".equals(name) || "way".equals(name)) {
-                        if (houseNumber != null && street != null) {
-                            double[] coords = null;
-                            if (currentLat != null && currentLon != null) {
-                                coords = new double[]{currentLat, currentLon};
-                            } else if (!wayNodeRefs.isEmpty()) {
-                                coords = computeCentroid(wayNodeRefs, nodeCoords);
-                            }
-                            if (coords != null) {
-                                String key = AddressResolver.normalizeKey(houseNumber + " " + street);
-                                index.putIfAbsent(key, coords);
-                            }
-                        }
-                        currentElement = "";
-                    }
-                }
-            }
-            reader.close();
-        } catch (Exception ignored) {
-            // Fall back cleanly to Nominatim if XML has partial metadata
-        }
-        return index;
-    }
-
-    private static double[] computeCentroid(List<Long> refs, Map<Long, double[]> nodeCoords) {
-        double sumLat = 0;
-        double sumLon = 0;
-        int count = 0;
-        for (Long ref : refs) {
-            double[] c = nodeCoords.get(ref);
-            if (c != null) {
-                sumLat += c[0];
-                sumLon += c[1];
-                count++;
-            }
-        }
-        return count == 0 ? null : new double[]{sumLat / count, sumLon / count};
-    }
-
-
-    private static List<String> buildGoogleMapsLegs(List<GeoPoint> stops) {
-        List<String> urls = new ArrayList<>();
-        int maxStopsPerLeg = 10;
-        int idx = 0;
-
-        while (idx < stops.size() - 1) {
-            int endIdx = Math.min(idx + maxStopsPerLeg - 1, stops.size() - 1);
-            GeoPoint origin = stops.get(idx);
-            GeoPoint destination = stops.get(endIdx);
-
-            StringBuilder sb = new StringBuilder();
-            sb.append("https://www.")
-              .append("google.com")
-              .append("/maps/dir/?api=1")
-              .append("&origin=").append(encodeAddress(origin))
-              .append("&destination=").append(encodeAddress(destination))
-              .append("&travelmode=driving");
-
-            if (endIdx - idx > 1) {
-                sb.append("&waypoints=");
-                for (int w = idx + 1; w < endIdx; w++) {
-                    if (w > idx + 1) sb.append("%7C");
-                    sb.append(encodeAddress(stops.get(w)));
-                }
-            }
-            urls.add(sb.toString());
-            idx = endIdx;
-        }
-        return urls;
-    }
-
-    private static String encodeAddress(GeoPoint point) {
-        String addr = point.address();
-        if (!addr.toLowerCase().contains("liverpool")) {
-            addr = addr + ", Liverpool, UK";
-        }
-        return java.net.URLEncoder.encode(addr, StandardCharsets.UTF_8);
-    }
-
-
-    private static String formatCoord(GeoPoint p) {
-        return String.format(Locale.US, "%.6f,%.6f", p.lat(), p.lon());
-    }
-
 
     private static String readRequestBody(HttpExchange exchange) throws IOException {
         String encoding = exchange.getRequestHeaders().getFirst("Content-Encoding");
