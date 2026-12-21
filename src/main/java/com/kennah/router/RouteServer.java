@@ -33,6 +33,7 @@ import java.util.zip.GZIPInputStream;
 
 public class RouteServer {
 
+    private static final String VERSION = System.getProperty("router.version", "1.0.0");
     public record GeoPoint(String address, String street, double lat, double lon) {}
 
     public static void main(String[] args) throws IOException {
@@ -42,7 +43,11 @@ public class RouteServer {
 
         server.createContext("/health", exchange -> {
             addCorsHeaders(exchange.getResponseHeaders());
-            sendJson(exchange, 200, "{\"status\":\"ok\"}");
+            sendJson(
+                exchange,
+                200,
+                "{\"status\":\"ok\",\"version\":\"" + JsonUtils.escapeJson(VERSION) + "\"}"
+            );
         });
 
         server.createContext("/solve", RouteServer::handleSolve);
