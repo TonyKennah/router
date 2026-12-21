@@ -8,4 +8,4 @@ FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
-ENTRYPOINT ["java", "-Xmx384m", "-cp", "app.jar", "uk.co.pluckier.router.RouteServer", "8080"]
+ENTRYPOINT ["java", "-Xmx384m", "-cp", "app.jar", "com.kennah.router.RouteServer", "8080"]
