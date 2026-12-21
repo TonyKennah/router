@@ -31,8 +31,8 @@ public final class GoogleMapsLinkBuilder {
             sb.append("https://www.")
               .append("google.com")
               .append("/maps/dir/?api=1")
-              .append("&origin=").append(encodeAddress(origin))
-              .append("&destination=").append(encodeAddress(destination))
+              .append("&origin=").append(encodeAddress(origin, defaultArea))
+              .append("&destination=").append(encodeAddress(destination, defaultArea))
               .append("&travelmode=driving");
 
             if (endIdx - idx > 1) {
